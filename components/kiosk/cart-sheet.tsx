@@ -16,6 +16,7 @@ import { Minus, Plus, Trash2, ShoppingCart } from 'lucide-react';
 import type { Product } from "@/lib/types/database";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from 'next/navigation';
+import { PaymentDialog } from "./payment-dialog";
 
 interface CartItem {
   product: Product;
@@ -35,6 +36,7 @@ interface CartSheetProps {
   onUpdateQuantity: (index: number, quantity: number) => void;
   onClearCart: () => void;
   storeId: string;
+  storeName: string;
 }
 
 export function CartSheet({
@@ -45,11 +47,13 @@ export function CartSheet({
   onUpdateQuantity,
   onClearCart,
   storeId,
+  storeName,
 }: CartSheetProps) {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [loading, setLoading] = useState(false);
-  const router = useRouter();
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  const [orderData, setOrderData] = useState<any>(null);
 
   const taxAmount = cartTotal * 0.05;
   const finalTotal = cartTotal + taxAmount;
@@ -91,13 +95,20 @@ export function CartSheet({
 
       if (orderError) throw orderError;
 
-      // Create order items
+      const receiptItems = [];
       for (const item of cart) {
         let itemPrice = item.product.price;
+        const customizationsList = [];
+        
         if (item.customizations) {
           itemPrice += item.customizations.reduce(
             (sum, c) => sum + c.price_modifier,
             0
+          );
+          customizationsList.push(
+            ...item.customizations.map(c => 
+              `${c.option_name}${c.price_modifier > 0 ? ` (+$${c.price_modifier.toFixed(2)})` : ''}`
+            )
           );
         }
         const subtotal = itemPrice * item.quantity;
@@ -117,6 +128,14 @@ export function CartSheet({
 
         if (itemError) throw itemError;
 
+        receiptItems.push({
+          name: item.product.name,
+          quantity: item.quantity,
+          price: itemPrice,
+          customizations: customizationsList,
+          subtotal: subtotal,
+        });
+
         // Create customizations if any
         if (item.customizations && item.customizations.length > 0) {
           const { error: customizationError } = await supabase
@@ -134,12 +153,26 @@ export function CartSheet({
         }
       }
 
-      // Clear cart and show success
-      onClearCart();
-      onClose();
-      
-      // Redirect to order confirmation or payment page
-      alert(`Order #${orderNumber} placed successfully! Please proceed to payment.`);
+      const receiptData = {
+        orderNumber: orderNumber,
+        customerName: customerName || undefined,
+        customerPhone: customerPhone || undefined,
+        items: receiptItems,
+        subtotal: cartTotal,
+        tax: taxAmount,
+        total: finalTotal,
+        paymentMethod: '', // Will be set after payment
+        timestamp: new Date(),
+        storeName: storeName,
+      };
+
+      setOrderData({
+        orderId: order.id,
+        orderNumber: orderNumber,
+        receiptData: receiptData,
+      });
+
+      setPaymentDialogOpen(true);
       
     } catch (error) {
       console.error("[v0] Error creating order:", error);
@@ -147,6 +180,14 @@ export function CartSheet({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handlePaymentSuccess = () => {
+    onClearCart();
+    onClose();
+    setPaymentDialogOpen(false);
+    setCustomerName("");
+    setCustomerPhone("");
   };
 
   const getItemPrice = (item: CartItem) => {
@@ -158,154 +199,173 @@ export function CartSheet({
   };
 
   return (
-    <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent className="w-full sm:max-w-lg flex flex-col">
-        <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
-            <ShoppingCart className="h-5 w-5" />
-            Your Cart ({cart.reduce((sum, item) => sum + item.quantity, 0)} items)
-          </SheetTitle>
-        </SheetHeader>
+    <>
+      <Sheet open={open} onOpenChange={onClose}>
+        <SheetContent className="w-full sm:max-w-lg flex flex-col">
+          <SheetHeader>
+            <SheetTitle className="flex items-center gap-2">
+              <ShoppingCart className="h-5 w-5" />
+              Your Cart ({cart.reduce((sum, item) => sum + item.quantity, 0)} items)
+            </SheetTitle>
+          </SheetHeader>
 
-        {cart.length === 0 ? (
-          <div className="flex-1 flex items-center justify-center">
-            <div className="text-center">
-              <ShoppingCart className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
-              <p className="text-lg font-medium mb-2">Your cart is empty</p>
-              <p className="text-muted-foreground">Add items to get started</p>
+          {cart.length === 0 ? (
+            <div className="flex-1 flex items-center justify-center">
+              <div className="text-center">
+                <ShoppingCart className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
+                <p className="text-lg font-medium mb-2">Your cart is empty</p>
+                <p className="text-muted-foreground">Add items to get started</p>
+              </div>
             </div>
-          </div>
-        ) : (
-          <>
-            <ScrollArea className="flex-1 -mx-6 px-6">
-              <div className="space-y-4 py-4">
-                {cart.map((item, index) => (
-                  <div key={index} className="space-y-2">
-                    <div className="flex items-start gap-3">
-                      <div className="flex-1">
-                        <h4 className="font-semibold">{item.product.name}</h4>
-                        {item.customizations && item.customizations.length > 0 && (
-                          <div className="text-sm text-muted-foreground mt-1">
-                            {item.customizations.map((c, i) => (
-                              <div key={i}>
-                                {c.option_name}
-                                {c.price_modifier > 0 && ` (+$${c.price_modifier.toFixed(2)})`}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        <p className="text-sm font-medium mt-1">
-                          ${getItemPrice(item).toFixed(2)} each
+          ) : (
+            <>
+              <ScrollArea className="flex-1 -mx-6 px-6">
+                <div className="space-y-4 py-4">
+                  {cart.map((item, index) => (
+                    <div key={index} className="space-y-2">
+                      <div className="flex items-start gap-3">
+                        <div className="flex-1">
+                          <h4 className="font-semibold">{item.product.name}</h4>
+                          {item.customizations && item.customizations.length > 0 && (
+                            <div className="text-sm text-muted-foreground mt-1">
+                              {item.customizations.map((c, i) => (
+                                <div key={i}>
+                                  {c.option_name}
+                                  {c.price_modifier > 0 && ` (+$${c.price_modifier.toFixed(2)})`}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          <p className="text-sm font-medium mt-1">
+                            ${getItemPrice(item).toFixed(2)} each
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => onUpdateQuantity(index, 0)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() =>
+                              onUpdateQuantity(index, item.quantity - 1)
+                            }
+                          >
+                            <Minus className="h-4 w-4" />
+                          </Button>
+                          <span className="w-12 text-center font-medium">
+                            {item.quantity}
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="h-8 w-8"
+                            onClick={() =>
+                              onUpdateQuantity(index, item.quantity + 1)
+                            }
+                          >
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                        </div>
+                        <p className="font-semibold">
+                          ${(getItemPrice(item) * item.quantity).toFixed(2)}
                         </p>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => onUpdateQuantity(index, 0)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <Separator />
                     </div>
+                  ))}
+                </div>
+              </ScrollArea>
 
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8"
-                          onClick={() =>
-                            onUpdateQuantity(index, item.quantity - 1)
-                          }
-                        >
-                          <Minus className="h-4 w-4" />
-                        </Button>
-                        <span className="w-12 text-center font-medium">
-                          {item.quantity}
-                        </span>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8"
-                          onClick={() =>
-                            onUpdateQuantity(index, item.quantity + 1)
-                          }
-                        >
-                          <Plus className="h-4 w-4" />
-                        </Button>
-                      </div>
-                      <p className="font-semibold">
-                        ${(getItemPrice(item) * item.quantity).toFixed(2)}
-                      </p>
-                    </div>
-                    <Separator />
+              <div className="space-y-4 pt-4 border-t">
+                {/* Customer Info */}
+                <div className="space-y-3">
+                  <div className="grid gap-2">
+                    <Label htmlFor="name">Name (Optional)</Label>
+                    <Input
+                      id="name"
+                      placeholder="Enter your name"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                    />
                   </div>
-                ))}
-              </div>
-            </ScrollArea>
+                  <div className="grid gap-2">
+                    <Label htmlFor="phone">Phone (Optional)</Label>
+                    <Input
+                      id="phone"
+                      type="tel"
+                      placeholder="Enter your phone"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                    />
+                  </div>
+                </div>
 
-            <div className="space-y-4 pt-4 border-t">
-              {/* Customer Info */}
-              <div className="space-y-3">
-                <div className="grid gap-2">
-                  <Label htmlFor="name">Name (Optional)</Label>
-                  <Input
-                    id="name"
-                    placeholder="Enter your name"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                  />
+                {/* Order Summary */}
+                <div className="space-y-2">
+                  <div className="flex justify-between text-sm">
+                    <span>Subtotal</span>
+                    <span>${cartTotal.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span>Tax (5%)</span>
+                    <span>${taxAmount.toFixed(2)}</span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between text-lg font-bold">
+                    <span>Total</span>
+                    <span>${finalTotal.toFixed(2)}</span>
+                  </div>
                 </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="phone">Phone (Optional)</Label>
-                  <Input
-                    id="phone"
-                    type="tel"
-                    placeholder="Enter your phone"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                  />
-                </div>
-              </div>
 
-              {/* Order Summary */}
-              <div className="space-y-2">
-                <div className="flex justify-between text-sm">
-                  <span>Subtotal</span>
-                  <span>${cartTotal.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span>Tax (5%)</span>
-                  <span>${taxAmount.toFixed(2)}</span>
-                </div>
-                <Separator />
-                <div className="flex justify-between text-lg font-bold">
-                  <span>Total</span>
-                  <span>${finalTotal.toFixed(2)}</span>
+                {/* Action Buttons */}
+                <div className="space-y-2">
+                  <Button
+                    className="w-full"
+                    size="lg"
+                    onClick={handleCheckout}
+                    disabled={loading}
+                  >
+                    {loading ? "Processing..." : "Proceed to Payment"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={onClearCart}
+                  >
+                    Clear Cart
+                  </Button>
                 </div>
               </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
 
-              {/* Action Buttons */}
-              <div className="space-y-2">
-                <Button
-                  className="w-full"
-                  size="lg"
-                  onClick={handleCheckout}
-                  disabled={loading}
-                >
-                  {loading ? "Processing..." : "Proceed to Payment"}
-                </Button>
-                <Button
-                  variant="outline"
-                  className="w-full"
-                  onClick={onClearCart}
-                >
-                  Clear Cart
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-      </SheetContent>
-    </Sheet>
+      {orderData && (
+        <PaymentDialog
+          open={paymentDialogOpen}
+          onClose={() => setPaymentDialogOpen(false)}
+          orderId={orderData.orderId}
+          orderNumber={orderData.orderNumber}
+          amount={finalTotal}
+          customerName={customerName}
+          customerPhone={customerPhone}
+          onPaymentSuccess={handlePaymentSuccess}
+          receiptData={{
+            ...orderData.receiptData,
+            paymentMethod: 'Razorpay',
+          }}
+        />
+      )}
+    </>
   );
 }

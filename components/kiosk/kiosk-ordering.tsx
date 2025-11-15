@@ -4,14 +4,12 @@ import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Category, Product } from "@/lib/types/database";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import { ArrowLeft, ShoppingCart, Leaf } from 'lucide-react';
+import { ArrowLeft, ShoppingCart } from 'lucide-react';
 import { CategoryList } from "./category-list";
 import { ProductGrid } from "./product-grid";
 import { CartSheet } from "./cart-sheet";
 import { ProductDialog } from "./product-dialog";
-import Image from "next/image";
 
 interface CartItem {
   product: Product;
@@ -130,28 +128,28 @@ export function KioskOrdering({ store, onBack }: KioskOrderingProps) {
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
-      {/* Header */}
-      <header className="border-b bg-card sticky top-0 z-10">
-        <div className="container mx-auto flex h-20 items-center justify-between px-6">
-          <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon" onClick={onBack}>
-              <ArrowLeft className="h-6 w-6" />
+      {/* Header - Fixed at top */}
+      <header className="border-b bg-card sticky top-0 z-10 shadow-sm">
+        <div className="container mx-auto flex h-16 lg:h-20 items-center justify-between px-4 lg:px-6">
+          <div className="flex items-center gap-3">
+            <Button variant="ghost" size="icon" onClick={onBack} className="lg:h-12 lg:w-12">
+              <ArrowLeft className="h-5 w-5 lg:h-6 lg:w-6" />
             </Button>
             <div>
-              <h1 className="text-2xl font-bold">{store.vendors.name}</h1>
-              <p className="text-sm text-muted-foreground">{store.name}</p>
+              <h1 className="text-lg lg:text-2xl font-bold">{store.vendors.name}</h1>
+              <p className="text-xs lg:text-sm text-muted-foreground">{store.name}</p>
             </div>
           </div>
 
           <Button
             size="lg"
-            className="relative"
+            className="relative h-12 lg:h-14 px-4 lg:px-6"
             onClick={() => setIsCartOpen(true)}
           >
             <ShoppingCart className="h-5 w-5 mr-2" />
-            View Cart
+            <span className="hidden sm:inline">View Cart</span>
             {cartItemCount > 0 && (
-              <Badge className="ml-2 bg-destructive text-destructive-foreground">
+              <Badge className="ml-2 bg-destructive text-destructive-foreground px-2 py-0.5">
                 {cartItemCount}
               </Badge>
             )}
@@ -159,10 +157,10 @@ export function KioskOrdering({ store, onBack }: KioskOrderingProps) {
         </div>
       </header>
 
-      {/* Main Content */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Categories Sidebar */}
-        <aside className="w-64 border-r bg-muted/30">
+      {/* Main Content - Optimized for vertical layout */}
+      <div className="flex flex-1 overflow-hidden flex-col lg:flex-row">
+        {/* Categories - Horizontal scroll on mobile, sidebar on desktop */}
+        <aside className="border-b lg:border-b-0 lg:border-r bg-muted/30 lg:w-64 shrink-0">
           <CategoryList
             categories={categories}
             selectedCategory={selectedCategory}
@@ -170,14 +168,14 @@ export function KioskOrdering({ store, onBack }: KioskOrderingProps) {
           />
         </aside>
 
-        {/* Products Area */}
+        {/* Products Area - Scrollable */}
         <main className="flex-1 overflow-auto">
-          <div className="container mx-auto p-6">
+          <div className="container mx-auto p-4 lg:p-6">
             {selectedCategory && (
-              <div className="mb-6">
-                <h2 className="text-3xl font-bold">{selectedCategory.name}</h2>
+              <div className="mb-4 lg:mb-6">
+                <h2 className="text-2xl lg:text-3xl font-bold">{selectedCategory.name}</h2>
                 {selectedCategory.description && (
-                  <p className="text-muted-foreground mt-1">
+                  <p className="text-muted-foreground mt-1 text-sm lg:text-base">
                     {selectedCategory.description}
                   </p>
                 )}
@@ -201,6 +199,7 @@ export function KioskOrdering({ store, onBack }: KioskOrderingProps) {
         onUpdateQuantity={updateCartQuantity}
         onClearCart={clearCart}
         storeId={store.id}
+        storeName={store.vendors.name}
       />
 
       {/* Product Customization Dialog */}
